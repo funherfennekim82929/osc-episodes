@@ -1,0 +1,8 @@
+{
+  "appId": "com.osc.ios4tracker",
+  "appName": "OSC Episodes",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
