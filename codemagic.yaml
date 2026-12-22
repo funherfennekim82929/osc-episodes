@@ -9,6 +9,30 @@ workflows:
           mkdir -p NativeApp/Sources
           cp www/index.html NativeApp/index.html
 
+          # Generate a real 180x180 iOS 4 glossy blue app icon so Scarlet & iOS validate the bundle
+          python3 -c '
+          import struct, zlib
+          w, h = 180, 180
+          rows = []
+          for y in range(h):
+              row = bytearray([0])
+              for x in range(w):
+                  r = int(45 + (y / h) * 65)
+                  g = int(115 + (y / h) * 55)
+                  b = int(205 - (y / h) * 35)
+                  if y < h * 0.48:
+                      r = min(255, r + 45)
+                      g = min(255, g + 45)
+                      b = min(255, b + 35)
+                  row.extend([r, g, b, 255])
+              rows.append(bytes(row))
+          raw = b"".join(rows)
+          def chunk(tag, data):
+              return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+          open("NativeApp/AppIcon60x60@3x.png", "wb").write(png)
+          '
+
           cat << 'EOF' > NativeApp/Sources/App.swift
           import UIKit
           import WebKit
@@ -17,16 +41,36 @@ workflows:
           class AppDelegate: UIResponder, UIApplicationDelegate {
               var window: UIWindow?
               func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-                  window = UIWindow(frame: UIScreen.main.bounds)
-                  window?.rootViewController = WebViewController()
-                  window?.makeKeyAndVisible()
+                  if #unavailable(iOS 13.0) {
+                      window = UIWindow(frame: UIScreen.main.bounds)
+                      window?.rootViewController = WebViewController()
+                      window?.makeKeyAndVisible()
+                  }
                   return true
+              }
+
+              func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+                  let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+                  config.delegateClass = SceneDelegate.self
+                  return config
+              }
+          }
+
+          class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+              var window: UIWindow?
+              func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+                  guard let windowScene = (scene as? UIWindowScene) else { return }
+                  let win = UIWindow(windowScene: windowScene)
+                  win.rootViewController = WebViewController()
+                  self.window = win
+                  win.makeKeyAndVisible()
               }
           }
 
           class WebViewController: UIViewController {
               override func viewDidLoad() {
                   super.viewDidLoad()
+                  view.backgroundColor = UIColor(red: 0.77, green: 0.80, blue: 0.83, alpha: 1.0)
                   let config = WKWebViewConfiguration()
                   config.allowsInlineMediaPlayback = true
                   config.mediaTypesRequiringUserActionForPlayback = []
@@ -48,10 +92,33 @@ workflows:
               <key>CFBundleExecutable</key><string>OSCEpisodes</string>
               <key>CFBundleIdentifier</key><string>com.osc.ios4tracker</string>
               <key>CFBundleName</key><string>OSC Episodes</string>
+              <key>CFBundleDisplayName</key><string>OSC Episodes</string>
               <key>CFBundlePackageType</key><string>APPL</string>
               <key>CFBundleShortVersionString</key><string>1.0</string>
               <key>CFBundleVersion</key><string>1</string>
               <key>LSRequiresIPhoneOS</key><true/>
+              <key>CFBundleIcons</key>
+              <dict>
+                  <key>CFBundlePrimaryIcon</key>
+                  <dict>
+                      <key>CFBundleIconFiles</key>
+                      <array><string>AppIcon60x60</string></array>
+                  </dict>
+              </dict>
+              <key>UIApplicationSceneManifest</key>
+              <dict>
+                  <key>UIApplicationSupportsMultipleScenes</key><false/>
+                  <key>UISceneConfigurations</key>
+                  <dict>
+                      <key>UIWindowSceneSessionRoleApplication</key>
+                      <array>
+                          <dict>
+                              <key>UISceneConfigurationName</key><string>Default Configuration</string>
+                              <key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+                          </dict>
+                      </array>
+                  </dict>
+              </dict>
               <key>UILaunchScreen</key><dict/>
               <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
           </dict>
@@ -71,11 +138,13 @@ workflows:
                 - Sources
               resources:
                 - index.html
+                - AppIcon60x60@3x.png
               settings:
                 base:
                   INFOPLIST_FILE: Info.plist
                   PRODUCT_BUNDLE_IDENTIFIER: com.osc.ios4tracker
                   IPHONEOS_DEPLOYMENT_TARGET: 15.0
+                  TARGETED_DEVICE_FAMILY: "1,2"
           EOF
 
           brew install xcodegen
