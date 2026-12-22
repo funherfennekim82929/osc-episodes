@@ -4,31 +4,97 @@ workflows:
     max_build_duration: 20
     instance_type: mac_mini_m2
     scripts:
-      - name: Setup Capacitor iOS
+      - name: Generate Native Swift WKWebView Project
         script: |
-          npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
-          npx cap add ios
-          mkdir -p ios/App/App/public
-          cp -r www/* ios/App/App/public/
-          npx cap sync ios
-      - name: Build Unsigned Archive
-        script: |
-          cd ios/App
-          xcodebuild -workspace App.xcworkspace \
-            -scheme App \
+          mkdir -p NativeApp/Sources
+          cp www/index.html NativeApp/index.html
+
+          cat << 'EOF' > NativeApp/Sources/App.swift
+          import UIKit
+          import WebKit
+
+          @main
+          class AppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  window = UIWindow(frame: UIScreen.main.bounds)
+                  window?.rootViewController = WebViewController()
+                  window?.makeKeyAndVisible()
+                  return true
+              }
+          }
+
+          class WebViewController: UIViewController {
+              override func viewDidLoad() {
+                  super.viewDidLoad()
+                  let config = WKWebViewConfiguration()
+                  config.allowsInlineMediaPlayback = true
+                  config.mediaTypesRequiringUserActionForPlayback = []
+                  let webView = WKWebView(frame: view.bounds, configuration: config)
+                  webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                  view.addSubview(webView)
+                  if let url = Bundle.main.url(forResource: "index", withExtension: "html") {
+                      webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > NativeApp/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key><string>OSCEpisodes</string>
+              <key>CFBundleIdentifier</key><string>com.osc.ios4tracker</string>
+              <key>CFBundleName</key><string>OSC Episodes</string>
+              <key>CFBundlePackageType</key><string>APPL</string>
+              <key>CFBundleShortVersionString</key><string>1.0</string>
+              <key>CFBundleVersion</key><string>1</string>
+              <key>LSRequiresIPhoneOS</key><true/>
+              <key>UILaunchScreen</key><dict/>
+              <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+          </dict>
+          </plist>
+          EOF
+
+          cat << 'EOF' > NativeApp/project.yml
+          name: OSCEpisodes
+          options:
+            deploymentTarget:
+              iOS: 15.0
+          targets:
+            OSCEpisodes:
+              type: application
+              platform: iOS
+              sources:
+                - Sources
+              resources:
+                - index.html
+              settings:
+                base:
+                  INFOPLIST_FILE: Info.plist
+                  PRODUCT_BUNDLE_IDENTIFIER: com.osc.ios4tracker
+                  IPHONEOS_DEPLOYMENT_TARGET: 15.0
+          EOF
+
+          brew install xcodegen
+          cd NativeApp
+          xcodegen generate
+          xcodebuild -project OSCEpisodes.xcodeproj \
+            -scheme OSCEpisodes \
             -configuration Release \
             -sdk iphoneos \
             -archivePath $CM_BUILD_DIR/App.xcarchive \
-            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             archive
+
       - name: Package IPA
         script: |
           mkdir -p Payload
-          cp -r $CM_BUILD_DIR/App.xcarchive/Products/Applications/App.app Payload/
+          cp -r $CM_BUILD_DIR/App.xcarchive/Products/Applications/OSCEpisodes.app Payload/
           zip -r OSC-Episodes-Unsigned.ipa Payload
     artifacts:
       - OSC-Episodes-Unsigned.ipa
