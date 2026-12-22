@@ -7,9 +7,8 @@ workflows:
       - name: Generate Native Swift WKWebView Project
         script: |
           mkdir -p NativeApp/Sources
-          cp www/index.html NativeApp/index.html
 
-          # Generate a real 180x180 iOS 4 glossy blue app icon so Scarlet & iOS validate the bundle
+          # Generate a real 180x180 iOS 4 glossy blue app icon
           python3 -c '
           import struct, zlib
           w, h = 180, 180
@@ -33,42 +32,39 @@ workflows:
           open("NativeApp/AppIcon60x60@3x.png", "wb").write(png)
           '
 
-          cat << 'EOF' > NativeApp/Sources/App.swift
-          import UIKit
+          # Embed www/index.html directly into Swift so it can NEVER fail to load
+          python3 -c '
+          import base64
+          html_b64 = base64.b64encode(open("www/index.html", "rb").read()).decode("ascii")
+          swift = f"""import UIKit
           import WebKit
 
           @main
-          class AppDelegate: UIResponder, UIApplicationDelegate {
+          class AppDelegate: UIResponder, UIApplicationDelegate {{
               var window: UIWindow?
-              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-                  if #unavailable(iOS 13.0) {
-                      window = UIWindow(frame: UIScreen.main.bounds)
-                      window?.rootViewController = WebViewController()
-                      window?.makeKeyAndVisible()
-                  }
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {{
                   return true
-              }
-
-              func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+              }}
+              func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {{
                   let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
                   config.delegateClass = SceneDelegate.self
                   return config
-              }
-          }
+              }}
+          }}
 
-          class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+          class SceneDelegate: UIResponder, UIWindowSceneDelegate {{
               var window: UIWindow?
-              func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-                  guard let windowScene = (scene as? UIWindowScene) else { return }
+              func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {{
+                  guard let windowScene = (scene as? UIWindowScene) else {{ return }}
                   let win = UIWindow(windowScene: windowScene)
                   win.rootViewController = WebViewController()
                   self.window = win
                   win.makeKeyAndVisible()
-              }
-          }
+              }}
+          }}
 
-          class WebViewController: UIViewController {
-              override func viewDidLoad() {
+          class WebViewController: UIViewController {{
+              override func viewDidLoad() {{
                   super.viewDidLoad()
                   view.backgroundColor = UIColor(red: 0.77, green: 0.80, blue: 0.83, alpha: 1.0)
                   let config = WKWebViewConfiguration()
@@ -77,12 +73,15 @@ workflows:
                   let webView = WKWebView(frame: view.bounds, configuration: config)
                   webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                   view.addSubview(webView)
-                  if let url = Bundle.main.url(forResource: "index", withExtension: "html") {
-                      webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-                  }
-              }
-          }
-          EOF
+                  if let data = Data(base64Encoded: "{html_b64}"),
+                     let html = String(data: data, encoding: .utf8) {{
+                      webView.loadHTMLString(html, baseURL: URL(string: "https://youtube.com"))
+                  }}
+              }}
+          }}
+          """
+          open("NativeApp/Sources/App.swift", "w").write(swift)
+          '
 
           cat << 'EOF' > NativeApp/Info.plist
           <?xml version="1.0" encoding="UTF-8"?>
@@ -137,7 +136,6 @@ workflows:
               sources:
                 - Sources
               resources:
-                - index.html
                 - AppIcon60x60@3x.png
               settings:
                 base:
